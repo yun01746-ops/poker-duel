@@ -1,0 +1,71 @@
+name: Build Poker Duel APK
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Setup Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Extract ZIP & Prepare Web Folder
+        run: |
+          mkdir -p extracted www
+          unzip -q Ready.zip -d extracted
+          if [ -f extracted/index.html ]; then
+            cp -r extracted/* www/
+          else
+            SUBDIR=$(find extracted -maxdepth 2 -name "index.html" -exec dirname {} \; | head -n 1)
+            cp -r "$SUBDIR"/* www/
+          fi
+
+      - name: Initialize Capacitor & Generate Icon
+        run: |
+          npm init -y
+          npm install @capacitor/core @capacitor/cli @capacitor/android @capacitor/assets
+          npx cap init "Poker Duel" "com.yun.pokerduel" --web-dir www
+          npx cap add android
+          mkdir -p assets
+          cp poker.png assets/icon-only.png
+          cp poker.png assets/icon-foreground.png
+          cp poker.png assets/icon-background.png
+          npx capacitor-assets generate --android
+          npx cap sync android
+          cat << 'EOF' >> android/app/build.gradle
+          dependencies {
+              implementation(platform("org.jetbrains.kotlin:kotlin-bom:1.8.22"))
+          }
+          EOF
+
+      - name: Build Debug APK
+        run: |
+          sed -i "s/versionCode 1/versionCode ${{ github.run_number }}/g" android/app/build.gradle
+          sed -i 's/versionName "1.0"/versionName "1.0.${{ github.run_number }}"/g' android/app/build.gradle
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug
+
+      - name: Rename & Upload APK
+        run: cp android/app/build/outputs/apk/debug/app-debug.apk Poker-Duel-v1.0.${{ github.run_number }}.apk
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Poker-Duel-APK
+          path: Poker-Duel-v1.0.${{ github.run_number }}.apk
